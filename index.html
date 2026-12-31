@@ -32,6 +32,7 @@ ul{list-style:none;padding:0;line-height:1.8}
   <h1>PROP CLASH</h1>
   <div id="home">
     <input id="name" maxlength="12" placeholder="Your callsign">
+    <label>Points to win <input id="goal" type="number" min="100" step="100" value="3000" style="width:7em"></label>
     <button id="create">Create Room</button>
     <div class="row"><input id="code" maxlength="4" placeholder="Code"><button id="join">Join Room</button></div>
     <details><summary>Settings</summary><label>W key <select id="ws"><option value="down">dives (S climbs)</option><option value="up">climbs (S dives)</option></select></label>
@@ -40,10 +41,10 @@ ul{list-style:none;padding:0;line-height:1.8}
     <label>Navigation lights <select id="nav"><option value="on">on</option><option value="off">off</option></select> (L in game)</label></details>
     <div id="maprow">Map <select id="map"><option value="0">Islands</option><option value="1">City</option><option value="2">Valleys and mountains</option><option value="3">Challenge: flak valleys</option></select><br>Time of day <select id="tod"><option value="0">Day</option><option value="1">Dawn</option><option value="2">Sunset</option><option value="3">Night</option></select></div>
     <button id="solo">Play Solo (vs Bots)</button>
-    <small>Turn: A D or ← →. Dive or climb: W and S. Throttle and airbrake: ↑ ↓.<br>Fire: Space or J. Boost: Shift or K. First to 5 kills wins.</small>
+    <small>Turn: A D or ← →. Dive or climb: W and S. Throttle and airbrake: ↑ ↓.<br>Fire: Space or J. Boost: Shift or K. A kill is 100 points. After 2 kills without losing your plane, later kills score x2. The 5th kill scores x4 and repairs your hull; the 10th scores x10 and adds bonus hull. Getting shot down or crashing resets your streak.</small>
   </div>
   <div id="lobby" hidden>
-    <h2 id="badge"></h2><ul id="list"></ul>
+    <h2 id="badge"></h2><p id="goalline"></p><ul id="list"></ul>
     <button id="copy">Copy Invite Link</button>
     <button id="start">Start Match</button>
     <button id="back">Leave Room</button>
@@ -57,7 +58,7 @@ ul{list-style:none;padding:0;line-height:1.8}
 <script>
 'use strict';
 /* ========== Config ========== */
-const W=3600,H=3600,TAU=Math.PI*2,STEP=1/60,KILLS=5;
+const W=3600,H=3600,TAU=Math.PI*2,STEP=1/60;
 const LIV=[['#b5222f','#f3e3bd','#7d141f'],['#2459bd','#ffd23f','#183b80'],['#687832','#f28a22','#465221'],['#6b3fa0','#5fe0d0','#48286f'],['#dfe3e8','#222831','#9aa3ad']];
 const ICE={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:['turn:eu-0.turn.peerjs.com:3478','turn:us-0.turn.peerjs.com:3478'],username:'peerjs',credential:'peerjsp'}]}};
 const FAIL='Could not connect—try refreshing';
@@ -99,6 +100,7 @@ const conns=new Map();
 const status=s=>$('status').textContent=s;
 const send=(c,m)=>{if(c&&c.open)c.send(m)};
 const toAll=(m,fast)=>conns.forEach(g=>send(fast&&g.fast&&g.fast.open?g.fast:g.rel,m));
+const readGoal=()=>clamp(Math.round(+$('goal').value)||3000,100,100000);
 const myName=()=>clean($('name').value)||'Pilot';
 function reset(){
   clearTimeout(joinTimer);const old=peer;peer=null;host=null;conns.clear();if(old)old.destroy();
@@ -107,7 +109,7 @@ function reset(){
 function quit(msg){reset();status(msg)}
 function createRoom(){
   reset();if(!window.Peer)return status('PeerJS did not load. Open this file in a normal browser tab.');
-  code=Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.random()*32|0]).join('');
+  goal=readGoal();code=Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.random()*32|0]).join('');
   status('Connecting...');
   const pr=peer=new Peer('propfight-'+code,ICE);
   joinTimer=setTimeout(()=>quit(pr.open?'Reached the server but could not link to the host. Try another network.':'Could not reach the PeerJS server. Check your network or ad blocker.'),20000);
@@ -141,7 +143,7 @@ function drop(key){
 }
 function roster(){
   const list=[{id:0,name:myName()},...[...conns.values()].map(g=>({id:g.id,name:g.name}))];
-  toAll({t:'lobby',list,started:mode==='host',map:+$('map').value,tod:+$('tod').value});showList(list);
+  toAll({t:'lobby',list,started:mode==='host',map:+$('map').value,tod:+$('tod').value,goal});showList(list);
 }
 function startMatch(){
   mode='host';loadMap(+$('map').value);tod=+$('tod').value;newGame([[0,myName()],...[...conns.values()].map(g=>[g.id,g.name])]);
@@ -171,12 +173,12 @@ function guestData(m){
     host.fast=peer.connect('propfight-'+code,{label:'fast',reliable:false,serialization:'json'});
     host.fast.on('data',guestData);
   }else if(m.t==='full')quit('Room Full');
-  else if(m.t==='lobby'){showList(m.list);if(!m.started){$('map').value=m.map;$('tod').value=tod=m.tod;if(mode==='demo'&&m.map!==mapId){loadMap(m.map);demo()}}}
+  else if(m.t==='lobby'){goal=m.goal;showList(m.list);if(!m.started){$('map').value=m.map;$('tod').value=tod=m.tod;if(mode==='demo'&&m.map!==mapId){loadMap(m.map);demo()}}}
   else if(m.t==='start'){snaps=[];seen={};parts=[];trails=[];mode='guest';ui('play')}
   else if(m.t==='s'){
     if(mode!=='guest'){mode='guest';ui('play')}
     if(snaps.length&&m.s<=snaps[snaps.length-1].s)return;
-    $('tod').value=tod=m.tod;
+    $('tod').value=tod=m.tod;goal=m.goal;
     if(m.map!==mapId){loadMap(m.map);$('map').value=m.map}
     snaps.push(m);if(snaps.length>20)snaps.shift();
   }
@@ -192,7 +194,7 @@ function network(dt,now){
   for(const [k,g] of conns)if(now-g.last>8000)drop(k);
   if(mode==='host'){
     snapT+=dt;
-    if(snapT>=.05){snapT%=.05;toAll({t:'s',s:++sendSeq,at:now/1000,gt:G.t,win:G.win,g:G.g,map:mapId,tod,p:G.p.map(({inp,bot,...r})=>r),b:G.b.map(b=>({x:b.x|0,y:b.y|0,h:b.h|0,vx:b.vx|0,vy:b.vy|0,vh:b.vh|0,o:b.o}))},true)}
+    if(snapT>=.05){snapT%=.05;toAll({t:'s',s:++sendSeq,at:now/1000,gt:G.t,win:G.win,g:G.g,map:mapId,tod,goal,p:G.p.map(({inp,bot,...r})=>r),b:G.b.map(b=>({x:b.x|0,y:b.y|0,h:b.h|0,vx:b.vx|0,vy:b.vy|0,vh:b.vh|0,o:b.o}))},true)}
   }else{lobbyT+=dt;if(lobbyT>1){lobbyT=0;roster()}}
 }
 /* Guests draw 100 ms in the past and interpolate between host snapshots */
@@ -208,9 +210,9 @@ function guestView(dt){
 }
 
 /* ========== Game State & Physics ========== */
-let G={t:0,p:[],b:[],g:[],win:-1},mode='demo',myId=0,parts=[],trails=[],seen={},shake=0,time=0;
+let G={t:0,p:[],b:[],g:[],win:-1},mode='demo',myId=0,parts=[],trails=[],banner=null,seen={},shake=0,time=0;
 /* Maps are seeded, so every player builds the same one. 0 islands, 1 city, 2 mountains, 3 flak */
-let tod=0,mapId=-1,feats=[],hf=null,guns=[],seed=7;
+let goal=3000,tod=0,mapId=-1,feats=[],hf=null,guns=[],seed=7;
 const N=96,srand=()=>(seed=seed*16807%2147483647)/2147483647;
 function noiseGrid(n){
   const v=Array.from({length:n*n},srand),sm=t=>t*t*(3-2*t),at=(a,b)=>v[(b%n)*n+a%n];
@@ -286,14 +288,27 @@ function spawn(p){
     if(d>bd){bd=d;best=s}
   }
   const a=rnd(0,TAU);
-  Object.assign(p,best,{a,sp:210,vx:Math.cos(a)*210,vy:Math.sin(a)*210,hp:100,boost:1,heat:0,jam:false,cd:0,dead:0,prot:1.5,bo:false,h:rnd(260,340),pit:0});
+  Object.assign(p,best,{a,sp:210,vx:Math.cos(a)*210,vy:Math.sin(a)*210,hp:100,boost:1,heat:0,jam:false,cd:0,dead:0,prot:1.5,streak:0,max:100,bo:false,h:rnd(260,340),pit:0});
 }
-function newPlane(id,name,bot){const p={id,name,bot,k:0,n:0,by:-1,inp:{}};spawn(p);return p}
+function newPlane(id,name,bot){const p={id,name,bot,k:0,score:0,n:0,by:-1,inp:{}};spawn(p);return p}
 function newGame(list){
-  G={t:0,p:[],b:[],g:guns.map(()=>({hp:5,cd:rnd(1,3),n:0,t:0})),win:-1};parts=[];trails=[];seen={};
+  G={t:0,p:[],b:[],g:guns.map(()=>({hp:5,cd:rnd(1,3),n:0,t:0})),win:-1};parts=[];trails=[];seen={};banner=null;
   for(const [id,name,bot] of list)G.p.push(newPlane(id,name,bot));
 }
 function demo(){newGame([[0,'Rook',true],[1,'Baron',true],[2,'Ace',true]])}
+/* 100 points a kill. The multiplier follows the kills made since you last lost your plane */
+const multiplier=n=>n>=10?10:n>=5?4:n>=3?2:1; /* n is the streak number of the kill being scored: the 2nd unlocks x2 for the 3rd onward */
+function award(s){
+  if(!s)return;
+  s.k++;let m=1;
+  if(!(s.dead>0)){ /* a bullet that lands after its owner is down scores base points only */
+    m=multiplier(++s.streak);
+    if(s.streak===5)s.hp=s.max=100;
+    if(s.streak===10)s.hp=s.max=150;
+  }
+  s.score+=100*m;
+  if(s.score>=goal&&G.win<0)G.win=s.id;
+}
 function step(dt){
   G.t+=dt;if(G.win>=0)return;
   flak(dt);
@@ -309,7 +324,7 @@ function step(dt){
     const g=p.sp*Math.cos(p.pit);p.vx+=(c*g-p.vx)*k;p.vy+=(s*g-p.vy)*k;
     p.x=wrap(p.x+p.vx*dt,W);p.y=wrap(p.y+p.vy*dt,H);
     const gr=ground(p);
-    if(p.h<gr+8){if(p.prot>0){p.h=gr+8;p.pit=.5}else{p.hp=0;p.dead=2.5;p.by=-1;continue}}
+    if(p.h<gr+8){if(p.prot>0){p.h=gr+8;p.pit=.5}else{p.hp=0;p.dead=2.5;p.streak=0;p.by=-2;continue}}
     p.cd-=dt;p.heat=Math.max(0,p.heat-.35*dt);if(p.heat<.3)p.jam=false;
     if(i.fire&&!p.jam&&p.cd<=0){
       p.cd=.11;p.n++;p.prot=0;p.heat=Math.min(1,p.heat+.08);if(p.heat>=1)p.jam=true;
@@ -328,7 +343,7 @@ function step(dt){
     for(const p of G.p)if(p.id!==b.o&&!(p.dead>0)&&Math.hypot(dist(p,b),p.h-b.h)<22){
       if(p.prot<=0){
         p.hp=Math.max(0,p.hp-(b.o<0?9:18));p.by=b.o;
-        if(!p.hp){p.dead=2.5;const s=G.p.find(q=>q.id===b.o);if(s&&++s.k>=KILLS&&G.win<0)G.win=s.id}
+        if(!p.hp){p.dead=2.5;p.streak=0;award(G.p.find(q=>q.id===b.o))}
       }
       return false;
     }
@@ -357,7 +372,7 @@ function puff(o,color,r,life,v=20){parts.push({x:o.x,y:o.y,h:o.h,vh:rnd(-v,v),vx
 function effects(dt){
   const me=G.p.find(p=>p.id===myId);
   for(const p of G.p){
-    const s=seen[p.id]||(seen[p.id]={n:p.n,hp:p.hp,dead:p.dead>0,f:0,m:0,ph:0,tip:null});
+    const s=seen[p.id]||(seen[p.id]={n:p.n,hp:p.hp,dead:p.dead>0,f:0,m:0,ph:0,tip:null,streak:p.streak});
     const near=me?clamp(1-dist(me,p)/900,0,1):0,dead=p.dead>0;
     if(p.n>s.n){s.m=.05;burst(1600,.07,p.id===myId?.3:.12*near,'bandpass')}
     if(p.hp<s.hp){
@@ -368,7 +383,11 @@ function effects(dt){
       for(let i=0;i<34;i++)puff(p,['#fff1b0','#ff9a2e','#e2482d','#555','#333'][i%5],rnd(7,18),rnd(.4,1.2),110);
       burst(380,.75,p.id===myId?.9:.2+.5*near);if(p.id===myId||p.by===myId)shake=14;
     }
-    s.n=p.n;s.hp=p.hp;s.dead=dead;s.f-=dt;s.m-=dt;s.ph+=dt*(p.sp*.18);
+    if(p.id===myId&&p.streak>s.streak){
+      const msg={2:'Double points for your next kills',5:'Quadruple points. Hull repaired',10:'10x points. Hull repaired and reinforced'}[p.streak];
+      if(msg){banner={msg,t:3};ping()}
+    }
+    s.streak=p.streak;s.n=p.n;s.hp=p.hp;s.dead=dead;s.f-=dt;s.m-=dt;s.ph+=dt*(p.sp*.18);
     if(dead){s.tip=null;continue}
     const sx=Math.sin(p.a)*30,cx=Math.cos(p.a)*30;
     const tip=[[p.x-4*cx/30+sx,p.y-4*sx/30-cx,p.h],[p.x-4*cx/30-sx,p.y-4*sx/30+cx,p.h]];
@@ -388,6 +407,7 @@ function effects(dt){
     if(s.hp<=0&&o.hp>0){for(let k=0;k<20;k++)puff(q,['#ff9a2e','#e2482d','#444'][k%3],rnd(6,14),rnd(.4,1.1),90);burst(350,.6,.1+.5*near)}
     o.hp=s.hp;o.n=s.n;
   });
+  if(banner)banner.t-=dt;
   shake=Math.max(0,shake-dt*40);
 }
 
@@ -582,13 +602,15 @@ function hud(me){
     if(document.pointerLockElement){x.strokeStyle='#fff6';x.beginPath();x.arc(w/2,h/2,44,0,TAU);x.stroke();oval(w/2+stick.x*44,h/2+stick.y*44,5,5,'#ffd35a')}
     else text('Click to steer with the mouse. Esc releases it.',w/2,h*.28,18,'#fff','center');
   }
-  [...G.p].sort((a,b)=>b.k-a.k).forEach((p,i)=>{oval(18,22+i*22,6,6,LIV[p.id][0]);text(`${p.name}  ${p.k}`,30,27+i*22,15)});
+  [...G.p].sort((a,b)=>b.score-a.score).forEach((p,i)=>{oval(18,22+i*22,6,6,LIV[p.id][0]);text(`${p.name}  ${p.score} pts, ${p.k} kills${multiplier(p.streak+1)>1?', next kill x'+multiplier(p.streak+1):''}`,30,27+i*22,15)});
+  text('First to '+goal+' points',12,27+G.p.length*22,13);
+  if(banner&&banner.t>0)text(banner.msg,w/2,h*.2,24,'#ffd35a','center');
   if(!me)return;
   const bw=Math.min(230,w-190),bx=Math.max(12,Math.min((w-bw)/2,w-bw-160));
-  [['Hull',me.hp/100,'#e4503f'],['Boost',me.boost,'#48c6ef'],[me.jam?'Overheated':'Gun heat',me.heat,me.jam?'#ff3b1f':'#f2b134']].forEach(([label,v,col],i)=>{
+  [['Hull '+me.hp,me.hp/me.max,'#e4503f'],['Boost',me.boost,'#48c6ef'],[me.jam?'Overheated':'Gun heat',me.heat,me.jam?'#ff3b1f':'#f2b134']].forEach(([label,v,col],i)=>{
     const y=h-66+i*20;x.fillStyle='#0b2a40aa';x.fillRect(bx,y,bw,15);x.fillStyle=col;x.fillRect(bx,y,bw*v,15);text(label,bx+6,y+12,11);
   });
-  if(me.dead>0&&G.win<0)text(`Shot down. Back in ${me.dead.toFixed(1)}`,w/2,h*.4,26,'#fff','center');
+  if(me.dead>0&&G.win<0)text(`${me.by===-2?'Crashed':'Shot down'}. Streak lost. Back in ${me.dead.toFixed(1)}`,w/2,h*.4,26,'#fff','center');
   const R=Math.min(80,w*.16),rx=w-R-12,ry=h-R-12,k=R/1500;
   x.save();oval(rx,ry,R,R,'#0b2a40bb');x.clip();
   x.translate(rx,ry);x.rotate(-cam.a-Math.PI/2);x.translate(-rx,-ry);
@@ -636,6 +658,7 @@ function ui(view){
   $('badge').textContent='Room '+code;(view==='home'?$('solo'):view==='lobby'?$('start'):$('again')).before($('maprow'));$('map').disabled=$('tod').disabled=!!host;if(view!=='play'&&document.pointerLockElement)document.exitPointerLock();$('start').hidden=!!host;
 }
 function showList(list){
+  $('goalline').textContent='First to '+goal+' points';
   $('list').replaceChildren(...list.map(p=>{const li=document.createElement('li');li.textContent='● '+clean(p.name);li.style.color=['#ff7b7b','#8db8ff','#c3d975','#c79bff','#eef2f7'][p.id];return li}));
   if(!$('lobby').hidden)status(`Connected (${list.length}/5)`);
 }
@@ -649,7 +672,7 @@ $('map').onchange=function(){this.blur();if(mode==='demo'&&!host){loadMap(+this.
 $('tod').onchange=function(){this.blur();if(!host&&mode==='demo')tod=+this.value};
 $('create').onclick=createRoom;$('join').onclick=joinRoom;
 $('code').onkeydown=e=>{if(e.key==='Enter')joinRoom()};
-$('solo').onclick=()=>{reset();mode='solo';loadMap(+$('map').value);tod=+$('tod').value;newGame([[0,myName()],[1,'Baron',true],[2,'Ace',true]]);ui('play')};
+$('solo').onclick=()=>{reset();mode='solo';goal=readGoal();loadMap(+$('map').value);tod=+$('tod').value;newGame([[0,myName()],[1,'Baron',true],[2,'Ace',true]]);ui('play')};
 $('start').onclick=startMatch;
 $('again').onclick=()=>{if(mode==='solo')$('solo').onclick();else startMatch()};
 $('back').onclick=$('leave').onclick=$('quitwin').onclick=()=>{if(host)send(host.rel,{t:'bye'});setTimeout(reset,50)};
