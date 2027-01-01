@@ -25,6 +25,10 @@ button:hover{filter:brightness(1.2)}
 ul{list-style:none;padding:0;line-height:1.8}
 #top{position:fixed;top:10px;right:10px;display:flex;gap:8px;align-items:center}
 #top button{padding:6px 10px;background:#10324acc}
+#maprow,#prefs label{display:flex;flex-direction:column;gap:8px}
+.opts label,#prefs label{flex-direction:row;justify-content:space-between;align-items:center;gap:10px;text-align:left}.opts select,#prefs select{width:60%}
+#home[data-pick=""]>:not(#pick){display:none!important}#home:not([data-pick=""])>#pick{display:none!important}
+#home[data-pick="solo"]>:is(#name,#create,.row){display:none!important}#home[data-pick="multi"]>:is(#solo,#tutorial,#maprow){display:none!important}
 </style>
 </head>
 <body>
@@ -40,11 +44,8 @@ ul{list-style:none;padding:0;line-height:1.8}
     <label>Steering <select id="ctl"><option value="keys">Keyboard</option><option value="mouse">Mouse</option></select></label>
     <label>Mouse up <select id="my"><option value="climb">climbs</option><option value="dive">dives</option></select></label>
     <label>Navigation lights <select id="nav"><option value="on">on</option><option value="off">off</option></select> (L in game)</label></details>
-    <div id="maprow">Map <select id="map"><option value="0">Islands</option><option value="1">City</option><option value="2">Valleys and mountains</option><option value="3">Challenge: flak valleys</option><option value="7">Naval strike (ships)</option><option value="4">Desert mesas</option><option value="5">Volcano lagoon</option><option value="6">Iceberg sea</option></select><br>Time of day <select id="tod"><option value="0">Day</option><option value="1">Dawn</option><option value="2">Sunset</option><option value="3">Night</option></select><br>Weather <select id="wx"><option value="0">Clear skies</option><option value="1" selected>Some clouds</option><option value="2">Very cloudy</option><option value="3">Stormy</option></select><br>Strike time limit <select id="tl"><option value="1">1 minute</option><option value="2" selected>2 minutes</option><option value="3">3 minutes</option><option value="4">4 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option></select><br>
-    <label>Teams <select id="mt"><option value="0">Free-for-all</option><option value="1">Red vs Blue</option><option value="2">Players vs bots</option><option value="3">Strike: Red bombs, Blue defends</option><option value="4">Co-op strike: everyone vs targets</option></select></label>
-    <label>Bots <select id="nb"><option value="0">0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select> (solo uses at least 2)</label></div>
+    <div id="maprow" class="opts"><label>Map<select id="map"><option value="0">Islands</option><option value="1">City</option><option value="2">Valleys and mountains</option><option value="3">Challenge: flak valleys</option><option value="7">Naval strike (ships)</option><option value="4">Desert mesas</option><option value="5">Volcano lagoon</option><option value="6">Iceberg sea</option></select></label><label>Game mode<select id="mt"><option value="0">Free-for-all</option><option value="1">Red vs Blue</option><option value="2">Players vs bots</option><option value="3">Strike: Red bombs, Blue defends</option><option value="4">Co-op strike: everyone vs targets</option></select></label><label>Bots<select id="nb"><option value="0">Default</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label><label id="tlrow">Time limit<select id="tl"><option value="1">1 minute</option><option value="2" selected>2 minutes</option><option value="3">3 minutes</option><option value="4">4 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option></select></label><label>Time of day<select id="tod"><option value="0">Day</option><option value="1">Dawn</option><option value="2">Sunset</option><option value="3">Night</option></select></label><label>Weather<select id="wx"><option value="0">Clear skies</option><option value="1" selected>Some clouds</option><option value="2">Very cloudy</option><option value="3">Stormy</option></select></label></div>
     <button id="solo">Play Solo (vs Bots)</button>
-    <small>Turn: A D or ← →. Dive or climb: W and S. ↑ ↓ also pitch.<br>C: cockpit view. B: look back. V: evasive roll. Q: bombs (Strike). Change keys with the Key bindings button in Settings. Fire: Space or J. L: lights, including the landing light. Win matches to unlock weapons and maps. Rockets: E or F (20, restocked every 5th kill in one life and on respawn). Flak guns fall to five bullets or one rocket. Boost: Shift or K. A kill is 100 points. After 2 kills without losing your plane, later kills score x2. The 5th kill scores x4 and repairs your hull; the 10th scores x10 and adds bonus hull. Every 5th kill in one life repairs your hull. Hitting water is a crash. Getting shot down or crashing resets your streak.</small>
   </div>
   <div id="lobby" hidden>
     <h2 id="badge"></h2><p id="goalline"></p><ul id="list"></ul>
@@ -108,7 +109,10 @@ const send=(c,m)=>{if(c&&c.open)c.send(m)};
 const toAll=(m,fast)=>conns.forEach(g=>send(fast&&g.fast&&g.fast.open?g.fast:g.rel,m));
 const readGoal=()=>clamp(Math.round(+$('goal').value)||3000,100,100000);
 const myName=()=>clean($('name').value)||'Pilot';
+let tut=null;
+const tutCard=document.createElement('div'),tutNext=document.createElement('button');
 function reset(){
+  tut=null;tutCard.hidden=tutNext.hidden=true;$('maprow').hidden=false;
   clearTimeout(joinTimer);const old=peer;peer=null;host=null;conns.clear();if(old)old.destroy();
   myId=0;mode='demo';snaps=[];code='';demo();ui('home');status('');
 }
@@ -179,7 +183,7 @@ function guestData(m){
     host.fast=peer.connect('propfight-'+code,{label:'fast',reliable:false,serialization:'json'});
     host.fast.on('data',guestData);
   }else if(m.t==='full')quit('Room Full');
-  else if(m.t==='lobby'){goal=m.goal;$('mt').value=m.mt;$('nb').value=m.nb;$('tl').value=m.tl;showList(m.list);if(!m.started){$('map').value=m.map;$('wx').value=wx=m.wx,$('tod').value=tod=m.tod;if(mode==='demo'&&m.map!==mapId){loadMap(m.map);demo()}}}
+  else if(m.t==='lobby'){goal=m.goal;$('mt').value=m.mt;$('nb').value=m.nb;$('tl').value=m.tl;$('tlrow').hidden=m.mt<3;showList(m.list);if(!m.started){$('map').value=m.map;$('wx').value=wx=m.wx,$('tod').value=tod=m.tod;if(mode==='demo'&&m.map!==mapId){loadMap(m.map);demo()}}}
   else if(m.t==='start'){snaps=[];seen={};parts=[];trails=[];mode='guest';ui('play')}
   else if(m.t==='s'){
     if(mode!=='guest'){mode='guest';ui('play')}
@@ -326,6 +330,13 @@ function carrier(){
 function spawn(p){
   place(p);
   if(G.tm===3&&p.team===0){const q=rnd(0,TAU);p.x=wrap(W/2+Math.cos(q)*3000,W);p.y=wrap(H/2+Math.sin(q)*3000,H);p.a=wrap(q+Math.PI,TAU);p.vx=Math.cos(p.a)*p.sp;p.vy=Math.sin(p.a)*p.sp}
+  if(G.tut)coach(p);
+}
+/* Tutorial: the pilot restarts near the fleet, and the single opponent appears just ahead */
+function coach(p){
+  const me=G.p[0];
+  if(!p.bot){p.x=W/2-1600;p.y=H/2;p.a=0;p.h=300}else if(me){p.x=wrap(me.x+Math.cos(me.a)*450,W);p.y=wrap(me.y+Math.sin(me.a)*450,H);p.a=me.a;p.h=clamp(me.h,220,340)}
+  p.vx=Math.cos(p.a)*p.sp;p.vy=Math.sin(p.a)*p.sp;
 }
 function place(p){
   let best,bd=-1e9;
@@ -347,11 +358,17 @@ const UNLOCKS=['Rockets','City map','Valleys and mountains map','Desert mesas ma
 let level=0,counted=false;
 try{level=clamp(+localStorage.getItem('propclash-level')||0,0,8)}catch(_){}
 const progress=document.createElement('p'),unlocked=document.createElement('p');
+function fix(){
+  const m=$('map').value,ok=[0,1,2,3,4].filter(n=>(m==='7'?n>2:m==='3'||n<3)&&(n<3||level>=7));
+  for(let n=0;n<5;n++)$('mt').options[n].disabled=!ok.includes(n);
+  if(!ok.includes(+$('mt').value))$('mt').value=ok[0];
+  $('tlrow').hidden=+$('mt').value<3;
+}
 function locks(){
   if(!host){
     for(const o of $('map').options){o.dataset.n=o.dataset.n||o.text;o.disabled=MAPLV[o.value]>level;o.text=o.dataset.n+(o.disabled?' (locked)':'')}
     if(MAPLV[$('map').value]>level)$('map').value=0;
-    $('mt').options[3].disabled=$('mt').options[4].disabled=level<7;if(level<7&&$('mt').value>='3')$('mt').value=0;
+    fix();
   }
   progress.firstChild.textContent=`Unlocked ${level}/8. `+(level<8?'Win to unlock: '+UNLOCKS[level]+'. ':'Everything is open. ');
 }
@@ -428,8 +445,6 @@ function impact(p){
 }
 function lineup(humans){
   locks();
-  if($('map').value==='7'&&$('mt').value<'3')$('mt').value='3';
-  if($('mt').value>='3'){if($('map').value!=='7')$('map').value=3;loadMap(+$('map').value)}
   const t=+$('mt').value,n=+$('nb').value||(mode==='solo'?2:t===2?humans.length:0),size=[0,0];
   const list=humans.map(([id,name])=>{const k=teamOf(id,t);size[k]++;return[id,name,false,k]});
   for(let i=0;i<n;i++){const k=t===4?0:t===2||size[1]<=size[0]?1:0;size[k]++;list.push([5+i,BOTS[i],true,k])}
@@ -451,13 +466,14 @@ function award(s){
     if(s.streak%5===0)s.rk=20,s.hp=s.max=100*s.hc*(s.streak>=10?1.5:1);
   }
   s.score+=100*m;
-  if(!G.co&&(G.tm?teamScore(s.team):s.score)>=goal&&G.win<0)G.win=G.tm?s.team:s.id;
+  if(!G.co&&!G.tut&&(G.tm?teamScore(s.team):s.score)>=goal&&G.win<0)G.win=G.tm?s.team:s.id;
 }
 function step(dt){
+  if(tut&&tut.paused)return;
   G.t+=dt;if(G.win>=0){G.end??=G.t-dt;return}
   sail(dt);
   carrier();
-  flak(dt);
+  (G.tut||flak(dt));
   for(const p of G.p){
     if(p.dead>0){p.dead-=dt;if(p.dead<=0)spawn(p);continue}
     const i=p.bot?botInput(p):p.id===myId?localInput():p.inp;
@@ -527,7 +543,7 @@ function step(dt){
     }
     return b.l>0;
   });
-  if(G.tm===3&&G.win<0){
+  if(G.tm===3&&G.win<0&&!G.tut){
     const red=teamScore(0),blue=teamScore(1);
     const all=G.tg.length&&G.tg.every(v=>v<=0);
     if(all||(!G.co&&(red>=goal||blue>=goal)))G.win=G.co||red>=blue?0:1;
@@ -537,6 +553,7 @@ function step(dt){
 
 /* ========== AI Bots ========== */
 function botInput(p){
+  if(G.tut&&tut&&tut.i<3)return{left:G.t%10<3,up:p.h<230,down:p.h>340};
   let t,best=1e9;
   for(const o of G.p)if(foe(p,o)&&!(o.dead>0)){const d=dist(p,o);if(d<best){best=d;t=o}}
   const low0=p.h<ground(p)+(mapId===7?25:70)||[90,220].some(d=>ground({x:p.x+Math.cos(p.a)*d,y:p.y+Math.sin(p.a)*d})>p.h-45);
@@ -929,7 +946,7 @@ function overlay(me,w,h){
   }
   if(rear)text('LOOKING BACK',w/2,40,14,'#fff','center');
   if(G.tm!==3||!G.tg)return;
-  text(`Targets left ${G.tg.filter(v=>v>0).length}   ${mapId===7&&G.tg[1]>0&&G.p.filter(p=>p.air).length<3?'Carrier launch in '+Math.max(0,Math.ceil(G.launch-G.t))+'s   ':''}Time ${Math.max(0,G.lim-(G.end??G.t))/60|0}:${String(Math.max(0,G.lim-(G.end??G.t))%60|0).padStart(2,'0')}`,w/2,22,15,'#fff','center');
+  if(!G.tut)text(`Targets left ${G.tg.filter(v=>v>0).length}   ${mapId===7&&G.tg[1]>0&&G.p.filter(p=>p.air).length<3?'Carrier launch in '+Math.max(0,Math.ceil(G.launch-G.t))+'s   ':''}Time ${Math.max(0,G.lim-(G.end??G.t))/60|0}:${String(Math.max(0,G.lim-(G.end??G.t))%60|0).padStart(2,'0')}`,w/2,22,15,'#fff','center');
   tgts.forEach((q,i)=>{if(!(G.tg[i]>0))return;const a=project(delta(q.x-cam.x,W),q.h+(q.sp?90:45),delta(q.y-cam.y,H));if(a.ok)text('◆ '+Math.round(dist(cam,q))+'  '+Math.ceil(G.tg[i]/(q.hp||200)*100)+'%',a.x,a.y,13,'#ffd21f','center')});
   if(alive&&me.team===0&&!rear&&mapId===7&&me.h<=150){x.fillStyle='#fff';for(let d=200;d<=900;d+=70){const a=project(delta(me.x+Math.cos(me.a)*d-cam.x,W),1,delta(me.y+Math.sin(me.a)*d-cam.y,H));if(a.ok)oval(a.x,a.y,3,2,'#fff')}}
   if(alive&&me.team===0&&!rear){const b=impact(me),a=project(delta(b.x-cam.x,W),b.h,delta(b.y-cam.y,H));if(a.ok){x.strokeStyle='#ffd21f';x.lineWidth=2;x.beginPath();x.arc(a.x,a.y,9,0,TAU);x.moveTo(a.x-15,a.y);x.lineTo(a.x+15,a.y);x.stroke()}}
@@ -957,7 +974,7 @@ function hud(me){
     else text('Click to steer with the mouse. Esc releases it.',w/2,h*.28,18,'#fff','center');
   }
   G.p.filter(p=>!p.air).sort((a,b)=>b.score-a.score).forEach((p,i)=>{oval(18,22+i*22,6,6,LIV[skin(p)][0]);text(`${p.name}  ${p.score} pts, ${p.k} kills${multiplier(p.streak+1)>1?', next kill x'+multiplier(p.streak+1):''}`,30,27+i*22,15)});
-  text(G.co?'Team score '+teamScore(0)+'   Destroy every target':(G.tm?`Red ${teamScore(0)}   Blue ${teamScore(1)}   `:'')+'First to '+goal+' points',12,27+G.p.length*22,13);
+  text(G.co?'Team score '+teamScore(0)+'   Destroy every target':(G.tm?`Red ${teamScore(0)}   Blue ${teamScore(1)}   `:'')+(G.tut?'Tutorial':'First to '+goal+' points'),12,27+G.p.length*22,13);
   if(banner&&banner.t>0)text(banner.msg,w/2,h*.2,24,'#ffd35a','center');
   if(!me)return;
   const bw=Math.min(230,w-190),bx=Math.max(12,Math.min((w-bw)/2,w-bw-160));
@@ -1041,7 +1058,7 @@ function ui(view){
   $('badge').textContent='Room '+code;(view==='home'?$('solo'):view==='lobby'?$('start'):$('again')).before($('maprow'));$('tl').disabled=$('mt').disabled=$('nb').disabled=$('map').disabled=$('wx').disabled=$('tod').disabled=!!host;if(view!=='play'&&document.pointerLockElement)document.exitPointerLock();$('start').hidden=!!host;
 }
 function showList(list){
-  $('goalline').textContent='First to '+goal+' points';
+  $('goalline').textContent=(G.tut?'Tutorial':'First to '+goal+' points');
   rows($('list'),list);
   if(!$('lobby').hidden)status(`Connected (${list.length}/5)`);
 }
@@ -1052,25 +1069,50 @@ for(const id of ['ws','ctl','my','nav']){
   el.onchange=()=>{el.blur();try{localStorage.setItem('propclash-'+id,el.value)}catch(e){}};
 }
 $('map').onchange=function(){
-  this.blur();if(host)return;const v=this.value;
-  if(v==='7'){if($('mt').value<'3')$('mt').value='3'}else if(v!=='3'&&$('mt').value>='3')$('mt').value='0';
-  if(mode==='demo'){loadMap(+v);demo();if(peer)roster()}else if(G.win<0){if(v==='7'||G.tm===3)$('again').onclick();else setMap(+v)}
+  this.blur();if(host)return;fix();const v=+this.value;
+  if(mode==='demo'){loadMap(v);demo();if(peer)roster()}else if(G.win<0){if(G.tm===3||+$('mt').value>=3)$('again').onclick();else setMap(v)}
 };
 $('tod').onchange=function(){this.blur();if(!host)tod=+this.value};
 $('wx').onchange=function(){this.blur();if(!host)wx=+this.value};
 /* Changing mode or bots during a match restarts it; on the win screen it waits for Rematch */
 $('tl').onchange=$('mt').onchange=$('nb').onchange=function(){
-  this.blur();if(host)return;
-  const move=$('mt').value>='3'&&!['3','7'].includes($('map').value);
-  if(move)$('map').value=3;
+  this.blur();if(host)return;fix();
   if(mode!=='demo'){if(G.win<0)$('again').onclick();return}
-  if(move){loadMap(3);demo()}
   if(peer)roster();
 };
 $('create').onclick=createRoom;$('join').onclick=joinRoom;
 $('code').onkeydown=e=>{if(e.key==='Enter')joinRoom()};
 $('solo').onclick=()=>{reset();mode='solo';goal=readGoal();loadMap(+$('map').value);tod=+$('tod').value;wx=+$('wx').value;newGame(lineup([[0,myName()]]),+$('mt').value);ui('play')};
 $('start').onclick=startMatch;
+const K=a=>'<b>'+keyName(a)+'</b>';
+const LESSONS=[
+  ['Flying',()=>`Turn with ${K('left')} and ${K('right')}. ${K($('ws').value==='up'?'fwd':'back')} climbs and ${K($('ws').value==='up'?'back':'fwd')} dives. Hold ${K('boost')} for a burst of speed. ${K('roll')} does an evasive roll that dodges fire. The practice plane won't shoot.`],
+  ['Weapons',()=>`${K('fire')} fires guns (watch the heat). ${K('rkt')} fires rockets, which fly straight. ${K('bomb')} drops a bomb: put the yellow crosshair on a ship. Below altitude 150, ${K('torp')} drops a torpedo along the dotted line, so aim ahead of the ship.`],
+  ['Views and tools',()=>`${K('cockpit')} switches to the cockpit. Hold ${K('rear')} to look back. ${K('lights')} turns on navigation and landing lights. The radar shows planes and targets. The ⚙ button has steering options and Key bindings.`],
+  ['Dogfight and scoring',()=>'Your opponent now shoots back. A kill is worth 100, and kills in a row raise a multiplier; every 5th repairs you and restocks rockets. In Strike, small ships and depots score 200, big ships 500 and turrets 100. Strike ends when all targets are gone, a team reaches the points goal, or time runs out (the defence wins). Winning matches unlocks weapons and maps.']
+];
+function lesson(i){
+  tut.i=i;tut.paused=true;tutNext.hidden=true;tutCard.hidden=false;
+  tutCard.querySelector('h2').textContent=LESSONS[i][0];tutCard.querySelector('p').innerHTML=LESSONS[i][1]();
+  if(i===3){const foe=G.p[1];Object.assign(foe,{hp:100,dead:0,prot:2});spawn(foe)}
+}
+tutCard.className='panel';tutCard.innerHTML='<h2></h2><p></p><button>Continue</button>';tutCard.style.zIndex=25;
+tutCard.querySelector('button').onclick=e=>{e.target.blur();tutCard.hidden=true;tut.paused=false;tutNext.hidden=false;tutNext.textContent=tut.i<3?'Continue to next lesson':'Finish tutorial'};
+tutNext.style.cssText='position:fixed;top:56px;right:10px;z-index:24';
+tutNext.onclick=()=>{tutNext.blur();if(tut.i<3)lesson(tut.i+1);else reset()};
+document.body.append(tutCard,tutNext);tutCard.hidden=tutNext.hidden=true;
+function startTutorial(){
+  reset();mode='solo';tod=0;wx=0;loadMap(7);tut={i:0};
+  newGame([[0,myName(),false,0]],3);Object.assign(G,{tut:true,lv:8,lim:1e9,launch:1e9});
+  coach(G.p[0]);G.p.push(newPlane(5,'Practice',true,1));
+  ui('play');lesson(0);
+}
+const tutButton=document.createElement('button');tutButton.id='tutorial';tutButton.textContent='Tutorial';tutButton.onclick=startTutorial;$('solo').after(tutButton);
+/* Home screen: pick Solo or Multiplayer first */
+const pick=document.createElement('div'),swap=document.createElement('button'),show=v=>{$('home').dataset.pick=v};
+pick.id='pick';pick.className='row';
+for(const [label,v] of [['Solo','solo'],['Multiplayer','multi']]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>show(v);pick.append(b)}
+swap.textContent='← Back';swap.onclick=()=>show('');$('home').prepend(pick,swap);show($('code').value?'multi':'');
 $('again').onclick=()=>{if(mode==='solo')$('solo').onclick();else startMatch()};
 $('back').onclick=$('leave').onclick=$('quitwin').onclick=()=>{if(host)send(host.rel,{t:'bye'});hc={};setTimeout(reset,50)};
 $('mute').onclick=()=>{muted=!muted;$('mute').textContent=muted?'🔇':'🔊';if(master)master.gain.value=muted?0:1};
@@ -1114,7 +1156,7 @@ function setMap(id){
 function openSet(){
   if(document.pointerLockElement)document.exitPointerLock();
   for(const k in keys)keys[k]=false;sendInput();
-  $('goal').value=goal;$('goal').disabled=!!host;$('prefs').open=true;
+  $('maprow').hidden=!!tut;$('goal').value=goal;$('goal').disabled=!!host;$('prefs').open=true;
   $('setnote').textContent=host?'Only the room creator can change room settings.':mode==='solo'?'Paused.':'The match keeps running while this is open.';
   $('setbody').prepend($('prefs'),$('goalrow'),$('maprow'));$('set').hidden=false;
 }
@@ -1156,7 +1198,7 @@ function frame(now){render(update(now));requestAnimationFrame(frame)}
 try{new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),33)']))).onmessage=()=>{if(document.hidden)update(performance.now())}}catch(e){}
 resize();loadMap(0);demo();ui('home');
 const invite=new URLSearchParams(location.search).get('room');
-if(invite){$('code').value=invite.slice(0,4).toUpperCase();status('Invite found. Enter a callsign, then press Join Room.')}
+if(invite){$('code').value=invite.slice(0,4).toUpperCase();status('Invite found. Enter a callsign, then press Join Room.');show('multi')}
 requestAnimationFrame(frame);
 </script>
 </body>
